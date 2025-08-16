@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+requests
+google-generativeai
+gTTS
+pydantic
+Flask
+openai-whisper
+torch

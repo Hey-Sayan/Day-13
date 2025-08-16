@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Day 13 – Voice Agent</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 32px; }
+    button { padding: 10px 16px; margin-right: 8px; }
+    .row { margin: 16px 0; }
+    textarea { width: 100%; min-height: 100px; }
+    audio { display: block; margin-top: 8px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <h1>Day 13 – Voice Agent</h1>
+
+  <section class="row">
+    <h3>🎙️ Record & Transcribe (Flask @ :5000/transcribe)</h3>
+    <button id="recordBtn">Start Recording</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <div id="recStatus" class="mono"></div>
+    <audio id="playback" controls></audio>
+    <pre id="transcript" class="mono"></pre>
+  </section>
+
+  <section class="row">
+    <h3>🗣️ Text → Speech (Murf via Node proxy @ :5050/proxy/murf)</h3>
+    <textarea id="ttsText" placeholder="Type something to speak..."></textarea>
+    <div>
+      <label>Voice ID: <input id="voiceId" value="ariana"></label>
+    </div>
+    <button id="speakBtn">Synthesize</button>
+    <pre id="ttsResult" class="mono"></pre>
+    <audio id="ttsAudio" controls></audio>
+  </section>
+
+  <script>
+    // --- Recorder ---
+    let mediaRecorder;
+    let audioChunks = [];
+
+    const recordBtn = document.getElementById("recordBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const playback = document.getElementById("playback");
+    const recStatus = document.getElementById("recStatus");
+    const transcript = document.getElementById("transcript");
+
+    recordBtn.onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.onstop = async () => {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        playback.src = URL.createObjectURL(blob);
+
+        const fd = new FormData();
+        fd.append("audio", blob, "recording.webm");
+
+        recStatus.textContent = "Uploading & transcribing...";
+        try {
+          const r = await fetch("http://localhost:5000/transcribe", { method: "POST", body: fd });
+          const data = await r.json();
+          transcript.textContent = JSON.stringify(data, null, 2);
+          recStatus.textContent = "Done.";
+        } catch (e) {
+          recStatus.textContent = "Transcription failed: " + e.message;
+        }
+      };
+
+      mediaRecorder.start();
+      recordBtn.disabled = true;
+      stopBtn.disabled = false;
+      recStatus.textContent = "Recording...";
+    };
+
+    stopBtn.onclick = () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+        recordBtn.disabled = false;
+        stopBtn.disabled = true;
+        recStatus.textContent = "Processing...";
+      }
+    };
+
+    // --- TTS (Murf via proxy) ---
+    const ttsText = document.getElementById("ttsText");
+    const voiceId = document.getElementById("voiceId");
+    const speakBtn = document.getElementById("speakBtn");
+    const ttsResult = document.getElementById("ttsResult");
+    const ttsAudio = document.getElementById("ttsAudio");
+
+    speakBtn.onclick = async () => {
+      ttsResult.textContent = "Requesting TTS...";
+      try {
+        const r = await fetch("http://localhost:5050/proxy/murf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: ttsText.value, voiceId: voiceId.value || "ariana" })
+        });
+        const data = await r.json();
+        ttsResult.textContent = JSON.stringify(data, null, 2);
+
+        // Murf usually returns something like { audioUrl: "..." }
+        const url = data.audioUrl || data.audio_url || data.url;
+        if (url) {
+          ttsAudio.src = url;
+        }
+      } catch (e) {
+        ttsResult.textContent = "TTS failed: " + e.message;
+      }
+    };
+  </script>
+</body>
+</html>
